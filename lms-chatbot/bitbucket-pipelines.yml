@@ -1,0 +1,36 @@
+image: node:20
+
+pipelines:
+  branches:
+    main:
+      - step:
+          name: Build & Deploy to EC2
+          caches:
+            - node
+          script:
+            - npm install
+            - npm run build
+
+            - apt-get update && apt-get install -y rsync openssh-client zip
+
+            # SSH key
+            - mkdir -p ~/.ssh
+            - echo "$EC2_SSH_PRIVATE_KEY_B64" | base64 -d > ~/.ssh/id_rsa
+            - chmod 600 ~/.ssh/id_rsa
+
+            # Sanity check
+            - ssh -o StrictHostKeyChecking=no $EC2_USER@$EC2_HOST "whoami"
+
+            # User-owned directory
+            - ssh -o StrictHostKeyChecking=no $EC2_USER@$EC2_HOST "mkdir -p ~/react-build"
+
+            # Rsync (NO permission issues)
+            - rsync -avz --delete -e "ssh -o StrictHostKeyChecking=no" dist/ $EC2_USER@$EC2_HOST:~/react-build/
+
+            # Deploy to nginx  
+            - ssh -o StrictHostKeyChecking=no $EC2_USER@$EC2_HOST "
+                sudo rm -rf /usr/share/nginx/html/* &&
+                sudo cp -r ~/react-build/* /usr/share/nginx/html/ &&
+                sudo chown -R nginx:nginx /usr/share/nginx/html &&
+                sudo systemctl restart nginx
+              "
